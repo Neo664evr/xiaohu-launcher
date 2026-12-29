@@ -18,6 +18,8 @@ pub struct Entry {
     pub file_name: String,
     pub path: PathBuf,
     pub proxy: bool,
+    /// A VISE-managed plugin from `plugins\`: VISE loads it at startup and it cannot be hot loaded or unloaded.
+    pub plugin: bool,
     /// Enabled for the next start (the proxy is always enabled).
     pub enabled: bool,
     /// Loaded in this process (by the start loader or a hot load).
@@ -39,6 +41,11 @@ pub fn exe_dir() -> Option<PathBuf> {
 /// The folder the mods live in.
 pub fn mods_dir() -> Option<PathBuf> {
     exe_dir().map(|dir| dir.join("mods"))
+}
+
+/// The folder the VISE-managed plugins live in.
+pub fn plugins_dir() -> Option<PathBuf> {
+    exe_dir().map(|dir| dir.join("plugins"))
 }
 
 /// The environment variable that forces startup loading on (`1`) or off (`0`).
@@ -77,7 +84,7 @@ pub fn set_startup(on: bool) -> Result<(), String> {
     }
 }
 
-/// Every installed mod: the proxy first, then the files in `mods\` by name.
+/// Every installed mod: the proxy first, then `mods\` by name, then `plugins\` by name.
 pub fn entries() -> Vec<Entry> {
     let loaded = loaded_list();
     let is_loaded = |id: &str| loaded.iter().any(|(name, _)| name == id);
@@ -90,43 +97,67 @@ pub fn entries() -> Vec<Entry> {
             file_name: PROXY.to_owned(),
             path: proxy,
             proxy: true,
+            plugin: false,
             enabled: true,
             loaded: is_loaded(PROXY),
         });
     }
-    let mut mods = Vec::new();
-    if let Ok(files) = std::fs::read_dir(root.join("mods")) {
-        for file in files.flatten() {
-            let path = file.path();
-            if !path.is_file() {
+    for (dir, plugin) in [(root.join("mods"), false), (root.join("plugins"), true)] {
+        let mut found = Vec::new();
+        if let Ok(files) = std::fs::read_dir(&dir) {
+            for file in files.flatten() {
+                let path = file.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let Some(file_name) = path.file_name().and_then(|name| name.to_str()).map(str::to_owned) else { continue };
+                let lower = file_name.to_ascii_lowercase();
+                // VISE's own plugins stay out of the list.
+                if plugin && lower.starts_with("vise-") {
+                    continue;
+                }
+                let (id, enabled) = if lower.ends_with(".dll") || lower.ends_with(".asi") {
+                    (file_name.clone(), true)
+                } else if lower.ends_with(".dll.off") || lower.ends_with(".asi.off") {
+                    (file_name[..file_name.len() - 4].to_owned(), false)
+                } else {
+                    continue;
+                };
+                let loaded = if plugin { module_loaded(&id) } else { is_loaded(&id) };
+                found.push(Entry { loaded, id, file_name, path, proxy: false, plugin, enabled });
+            }
+        }
+        found.sort_by(|a, b| {
+            b.enabled
+                .cmp(&a.enabled)
+                .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        for entry in found {
+            if out.iter().any(|known| known.id == entry.id) {
                 continue;
             }
-            let Some(file_name) = path.file_name().and_then(|name| name.to_str()).map(str::to_owned) else { continue };
-            let lower = file_name.to_ascii_lowercase();
-            let (id, enabled) = if lower.ends_with(".dll") || lower.ends_with(".asi") {
-                (file_name.clone(), true)
-            } else if lower.ends_with(".dll.off") || lower.ends_with(".asi.off") {
-                (file_name[..file_name.len() - 4].to_owned(), false)
-            } else {
-                continue;
-            };
-            mods.push(Entry { loaded: is_loaded(&id), id, file_name, path, proxy: false, enabled });
+            out.push(entry);
         }
-    }
-    // Enabled before disabled for the same name, then case-insensitive by id.
-    mods.sort_by(|a, b| {
-        b.enabled
-            .cmp(&a.enabled)
-            .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    for entry in mods {
-        if out.iter().any(|known| known.id == entry.id) {
-            continue;
-        }
-        out.push(entry);
     }
     out
+}
+
+/// Whether a module with this file name is loaded in this process (VISE loads `plugins\` itself).
+fn module_loaded(file_name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        let wide: Vec<u16> = std::ffi::OsStr::new(file_name).encode_wide().chain(Some(0)).collect();
+        // SAFETY: plain query; the handle is not freed.
+        !unsafe { GetModuleHandleW(wide.as_ptr()) }.is_null()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = file_name;
+        false
+    }
 }
 
 /// The installed mod with this id, if it is still there.
@@ -155,6 +186,18 @@ pub fn load_at_start() -> Result<(), String> {
 }
 
 fn load_entry(entry: &Entry, root: &Path) -> Result<(), String> {
+    if entry.plugin {
+        return Err(format!(
+            "{} is a VISE plugin: it loads at startup from the plugins folder, not with Hot load — restart the game",
+            relative_name(entry)
+        ));
+    }
+    if is_vise_plugin(&entry.path) {
+        return Err(format!(
+            "{} is a VISE plugin: it loads at startup from the plugins folder, not with Hot load — add it again to move it there, then restart the game",
+            relative_name(entry)
+        ));
+    }
     if loaded_list().iter().any(|(id, _)| id == &entry.id) {
         return Ok(());
     }
@@ -178,6 +221,9 @@ pub fn load(id: &str) -> Result<(), String> {
 
 /// Hot-unloads a loaded mod (best effort: a mod that keeps threads may not like it).
 pub fn unload(id: &str) -> Result<(), String> {
+    if find(id).is_some_and(|entry| entry.plugin) {
+        return Err(format!("mods: {id} is a VISE plugin: it stays loaded until the game restarts"));
+    }
     let handle = {
         let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
         loaded.iter().position(|(name, _)| name == id).map(|at| loaded.remove(at).1)
@@ -233,7 +279,7 @@ pub fn remove(id: &str) -> Result<PathBuf, String> {
     if entry.loaded {
         unload(id)?;
     }
-    let dir = mods_dir().ok_or_else(|| "mods: the program does not know where it is".to_owned())?;
+    let dir = entry.path.parent().map(Path::to_owned).ok_or_else(|| "mods: the program does not know where it is".to_owned())?;
     let removed = dir.join(format!("removed-{}", today()));
     std::fs::create_dir_all(&removed).map_err(|e| format!("{}: {e}", removed.display()))?;
     let dest = unique_path(&removed, &entry.file_name);
@@ -242,8 +288,17 @@ pub fn remove(id: &str) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-/// Copies a chosen `.dll` or `.asi` into `mods\` under a free name. Returns the name it got there.
-pub fn install(source: &Path) -> Result<String, String> {
+/// Where `install` put the chosen file and what kind of mod it is.
+pub struct Install {
+    pub name: String,
+    /// A VISE plugin: it went into `plugins\` and loads on the next start.
+    pub plugin: bool,
+}
+
+/// Copies a chosen `.dll` or `.asi` beside the game under a free name: plain DLL/ASI mods go into
+/// `mods\`, VISE plugins (those exporting `vise_plugin_init`) go into `plugins\` together with their
+/// same-named files such as the `.ini`.
+pub fn install(source: &Path) -> Result<Install, String> {
     let file_name = source
         .file_name()
         .and_then(|name| name.to_str())
@@ -256,18 +311,134 @@ pub fn install(source: &Path) -> Result<String, String> {
     if !source.is_file() {
         return Err(format!("{} is not a file", source.display()));
     }
-    let dir = mods_dir().ok_or_else(|| "the program does not know where it is".to_owned())?;
+    let plugin = is_vise_plugin(source);
+    let dir = if plugin {
+        plugins_dir().ok_or_else(|| "the program does not know where it is".to_owned())?
+    } else {
+        mods_dir().ok_or_else(|| "the program does not know where it is".to_owned())?
+    };
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     if let (Ok(from), Ok(into)) = (source.canonicalize(), dir.canonicalize())
         && from.parent() == Some(into.as_path())
     {
-        return Err("that file is already in the mods folder".to_owned());
+        return Err("that file is already in the folder".to_owned());
     }
     let target = unique_path(&dir, &file_name);
     std::fs::copy(source, &target).map_err(|e| format!("{}: {e}", source.display()))?;
+    if plugin {
+        copy_companions(source, &target);
+    }
     let installed = target.file_name().and_then(|name| name.to_str()).unwrap_or(&file_name).to_owned();
-    tracing::info!("mods: added {installed} from {}", source.display());
-    Ok(installed)
+    tracing::info!("mods: added {installed} from {} ({})", source.display(), if plugin { "VISE plugin" } else { "mod" });
+    Ok(Install { name: installed, plugin })
+}
+
+/// Copies the files beside `source` that share its stem (for example `VIronMan.ini`) beside `target`,
+/// renamed to the stem `target` got.
+fn copy_companions(source: &Path, target: &Path) {
+    let (Some(src_dir), Some(stem), Some(tgt_stem), Some(tgt_dir)) = (
+        source.parent(),
+        source.file_stem().and_then(|s| s.to_str()),
+        target.file_stem().and_then(|s| s.to_str()),
+        target.parent(),
+    ) else {
+        return;
+    };
+    let source_name = source.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let Ok(files) = std::fs::read_dir(src_dir) else { return };
+    for file in files.flatten() {
+        let path = file.path();
+        if !path.is_file() || path.file_name().and_then(|n| n.to_str()) == Some(source_name) {
+            continue;
+        }
+        if path.file_stem().and_then(|s| s.to_str()) != Some(stem) {
+            continue;
+        }
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else { continue };
+        let dest = tgt_dir.join(format!("{tgt_stem}.{ext}"));
+        match std::fs::copy(&path, &dest) {
+            Ok(_) => tracing::info!("mods: added {} from {}", dest.display(), path.display()),
+            Err(e) => tracing::warn!("mods: could not copy {}: {e}", path.display()),
+        }
+    }
+}
+
+/// Whether a `.dll`/`.asi` exports `vise_plugin_init` (it is a VISE plugin, loaded by VISE from `plugins\`).
+pub fn is_vise_plugin(path: &Path) -> bool {
+    pe_exports(path).iter().any(|name| name == "vise_plugin_init")
+}
+
+/// The export names of a PE file, read from its headers and export table only.
+fn pe_exports(path: &Path) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+        Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
+    }
+    fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+        Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    }
+    fn read_at(file: &mut std::fs::File, at: u64, len: usize) -> Option<Vec<u8>> {
+        file.seek(SeekFrom::Start(at)).ok()?;
+        let mut buf = vec![0u8; len];
+        file.read_exact(&mut buf).ok()?;
+        Some(buf)
+    }
+    let mut out = Vec::new();
+    let Ok(mut file) = std::fs::File::open(path) else { return out };
+    let Some(dos) = read_at(&mut file, 0, 0x40) else { return out };
+    if &dos[0..2] != b"MZ" {
+        return out;
+    }
+    let Some(pe_at) = u32_at(&dos, 0x3C).map(u64::from) else { return out };
+    let Some(pe) = read_at(&mut file, pe_at, 24) else { return out };
+    if &pe[0..4] != b"PE\0\0" {
+        return out;
+    }
+    let sections = u16_at(&pe, 6).unwrap_or(0) as usize;
+    let opt_size = u16_at(&pe, 20).unwrap_or(0) as usize;
+    let Some(opt) = read_at(&mut file, pe_at + 24, opt_size) else { return out };
+    let Some(magic) = u16_at(&opt, 0) else { return out };
+    let data_dirs = match magic {
+        0x10B => 96,
+        0x20B => 112,
+        _ => return out,
+    };
+    let Some(export_rva) = u32_at(&opt, data_dirs) else { return out };
+    if export_rva == 0 {
+        return out;
+    }
+    let sec_at = pe_at + 24 + opt_size as u64;
+    let Some(secs) = read_at(&mut file, sec_at, sections * 40) else { return out };
+    let rva_to_offset = |rva: u32| -> Option<u64> {
+        for i in 0..sections {
+            let s = &secs[i * 40..i * 40 + 40];
+            let virtual_size = u32_at(s, 8)?;
+            let virtual_address = u32_at(s, 12)?;
+            let raw_size = u32_at(s, 16)?;
+            let raw_at = u32_at(s, 20)?;
+            let span = virtual_size.max(raw_size);
+            if rva >= virtual_address && rva - virtual_address < span {
+                return Some(u64::from(raw_at) + u64::from(rva - virtual_address));
+            }
+        }
+        None
+    };
+    let Some(exp_off) = rva_to_offset(export_rva) else { return out };
+    let Some(exp) = read_at(&mut file, exp_off, 40) else { return out };
+    let names = u32_at(&exp, 24).unwrap_or(0) as usize;
+    let names_rva = u32_at(&exp, 32).unwrap_or(0);
+    let Some(names_off) = rva_to_offset(names_rva) else { return out };
+    let Some(table) = read_at(&mut file, names_off, names * 4) else { return out };
+    for i in 0..names {
+        let Some(name_rva) = u32_at(&table, i * 4) else { continue };
+        let Some(name_off) = rva_to_offset(name_rva) else { continue };
+        let Some(buf) = read_at(&mut file, name_off, 128) else { continue };
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        if let Ok(name) = std::str::from_utf8(&buf[..end]) {
+            out.push(name.to_owned());
+        }
+    }
+    out
 }
 
 fn unique_path(dir: &Path, file_name: &str) -> PathBuf {

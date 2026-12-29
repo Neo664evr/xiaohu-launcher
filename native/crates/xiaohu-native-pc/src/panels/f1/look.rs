@@ -2923,6 +2923,8 @@ fn view(s: &State) -> View {
                     let name = super::mods::display_name(&entry);
                     let about = if entry.proxy {
                         t("look.mods.proxy.about").to_owned()
+                    } else if entry.plugin {
+                        crate::panels::f1::base::core::i18n::format("look.mods.plugin_about", &[&entry.id, &super::mods::status(&entry)])
                     } else {
                         crate::panels::f1::base::core::i18n::format("look.mods.file_about", &[&entry.id, &super::mods::status(&entry)])
                     };
