@@ -15,6 +15,7 @@ pub(super) fn of_tab(name: &str) -> MenuIcon {
         "controls" => MenuIcon::Gamepad,
         "memory" | "textures" => MenuIcon::Layers,
         "tools" => MenuIcon::Export,
+        "mods" => MenuIcon::Cube,
         "search" => MenuIcon::KeyList,
         _ => MenuIcon::StarGear,
     }

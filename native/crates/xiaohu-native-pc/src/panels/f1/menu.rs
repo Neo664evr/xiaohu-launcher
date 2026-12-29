@@ -508,6 +508,23 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         mouse::clear_menu_clicks();
         return true;
     }
+    // The Mods tab's Add mod dialog runs the same way, on its own thread.
+    if let Some(result) = super::mods::take_picked() {
+        let note = super::mods::finish_pick(result);
+        s.menu.note = Some(note);
+        s.menu.held = held;
+        s.menu.dialog_release = Some((now, now + DIALOG_RELEASE));
+        if s.menu.open {
+            show(s);
+        }
+        mouse::clear_menu_clicks();
+        return true;
+    }
+    if super::mods::dialog_open() {
+        s.menu.held = held;
+        mouse::clear_menu_clicks();
+        return true;
+    }
     if let Some((started, until)) = s.menu.dialog_release {
         let dialog_held = held != 0 || pad_buttons != 0 || !raw_vks.is_empty();
         s.menu.dialog_release = release_step_bounded(started, until, now, dialog_held).map(|next| (started, next));

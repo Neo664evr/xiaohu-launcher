@@ -22,6 +22,7 @@ pub mod engine;
 #[cfg(test)]
 mod kept_out;
 mod impulse;
+pub mod mods;
 pub mod panels;
 mod phone_photos;
 pub mod player;

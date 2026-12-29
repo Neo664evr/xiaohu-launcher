@@ -18,6 +18,7 @@ mod keybinds;
 mod lighting;
 mod look;
 mod menu;
+mod mods;
 mod neural;
 pub(crate) mod overlay;
 mod picture;
