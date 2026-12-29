@@ -227,6 +227,9 @@ fn set_up() -> Result<Option<usize>, String> {
     let programs: Vec<_> = std::iter::once((title::PROGRAM, &image)).chain(libraries.iter().map(|(name, library)| (&**name, library))).collect();
     // (Only with `XIAOHU_NATIVE_PC_CENSUS`.)
     system::census::install(&programs)?;
+    // (Only with `XIAOHU_NATIVE_MODS=1`.)
+    #[cfg(windows)]
+    load_mods()?;
     tracing::info!("everything is in place; the game begins");
     xiaohu_native_core::logging::write_behind();
     // SAFETY: all that the program and its libraries ask for is filled in.
@@ -277,6 +280,63 @@ fn crashes(at: &Folders, base: usize) {
     const ABORT: i32 = 22;
     // SAFETY: the C library's own function, with a handler as it wants it.
     unsafe { signal(ABORT, aborted) };
+}
+
+/// Opt-in mod loading for Xiaohu Native (`XIAOHU_NATIVE_MODS=1`).
+///
+/// Loads, once and before the game begins, two kinds of entry point:
+/// a `xinput1_4.dll` proxy beside the program (what VISE and other
+/// xinput1_4-based mod hosts use), then every top-level `mods\*.dll` and
+/// `mods\*.asi` beside it, in name order. Only the program's own folder is
+/// read, and only when the switch is on; a DLL that fails to load stops the
+/// start with its name.
+#[cfg(windows)]
+fn load_mods() -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::LibraryLoader::{
+        LoadLibraryExW, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    };
+    if variable("XIAOHU_NATIVE_MODS").as_deref() != Some("1") {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = exe.parent().ok_or("mods: missing application folder")?.canonicalize().map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    let proxy = root.join("xinput1_4.dll");
+    if proxy.is_file() {
+        files.push(proxy);
+    }
+    let mut mods: Vec<PathBuf> = std::fs::read_dir(root.join("mods"))
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.is_file()
+                        && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("dll") || ext.eq_ignore_ascii_case("asi"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    mods.sort();
+    files.extend(mods);
+    for file in files {
+        let path = file.canonicalize().map_err(|e| format!("mods {}: {e}", file.display()))?;
+        if !path.starts_with(&root) {
+            return Err(format!("mods: {} is outside the program folder", path.display()));
+        }
+        let name = path.strip_prefix(&root).unwrap_or(&path).display().to_string().replace('\\', "/");
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: a DLL from this program's own folder; its handle stays loaded for the life of the process.
+        let module = unsafe {
+            LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
+        };
+        if module.is_null() {
+            return Err(format!("mods {name}: {}", std::io::Error::last_os_error()));
+        }
+        tracing::info!("mods: loaded {name}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

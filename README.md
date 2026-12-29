@@ -145,6 +145,8 @@ Native `.dll` and `.asi` mods are supported. Mods are other people's programs
 that run inside the game; install only what you trust, use them in story mode,
 offline, and if something breaks, switch mods off first and try again.
 
+- **Xiaohu Native:** the native program leaves mods off until `XIAOHU_NATIVE_MODS=1` is set. With it set, a `xinput1_4.dll` beside the program (the entry point VISE and other proxy-based mod hosts use) and every top-level `mods\*.dll` / `mods\*.asi` beside it load before the game begins.
+
 - **Folder:** Put mods in the `mods\` folder beside `PLAY_FRAMEGEN.cmd`
   (or click **Open mods folder** on the **Mods** tab in `Xiaohu-Launcher.cmd`).
   At start the loader also checks `<exe parent>\mods`, `<exe folder>\mods`,
