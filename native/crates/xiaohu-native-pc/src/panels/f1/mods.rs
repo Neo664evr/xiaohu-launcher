@@ -24,13 +24,21 @@ fn say(s: &mut State, note: impl Into<String>) {
 
 /// The name a row or list shows for a mod.
 pub(super) fn display_name(entry: &backend::Entry) -> String {
-    if entry.proxy { t("look.mods.proxy").to_owned() } else { entry.id.clone() }
+    if entry.proxy {
+        t("look.mods.proxy").to_owned()
+    } else if entry.plugin {
+        f("look.mods.plugin_name", &[&entry.id])
+    } else {
+        entry.id.clone()
+    }
 }
 
 /// What state the mod is in, in the menu's language.
 pub(super) fn status(entry: &backend::Entry) -> String {
     if entry.loaded {
         t("look.mods.loaded")
+    } else if entry.enabled && entry.plugin {
+        t("look.mods.enabled_restart")
     } else if entry.enabled {
         t("look.mods.enabled")
     } else {
@@ -121,6 +129,16 @@ enum Action {
 fn actions(entry: Option<&backend::Entry>) -> Vec<Action> {
     let Some(entry) = entry else { return vec![Action::Back] };
     let mut out = Vec::new();
+    // VISE plugins load and stay loaded until the game restarts: only enable, disable or remove
+    // are offered, and only while the plugin is not loaded (a loaded module's file is locked).
+    if entry.plugin {
+        if !entry.loaded {
+            out.push(if entry.enabled { Action::Disable } else { Action::Enable });
+            out.push(Action::Remove);
+        }
+        out.push(Action::Back);
+        return out;
+    }
     if entry.proxy {
         out.push(if entry.loaded { Action::Unload } else { Action::Load });
     } else {
@@ -187,6 +205,7 @@ pub(super) fn view(page: &Page) -> ListView {
     let rows = acts.iter().map(|&action| (action_label(action).to_owned(), String::new())).collect();
     let about = match &entry {
         Some(entry) if entry.proxy => t("look.mods.proxy.about").to_owned(),
+        Some(entry) if entry.plugin => f("look.mods.plugin_about", &[&entry.id, &status(entry)]),
         Some(entry) => f("look.mods.file_about", &[&entry.id, &status(entry)]),
         None => t("look.mods.missing_about").to_owned(),
     };
@@ -340,7 +359,8 @@ pub(super) fn finish_pick(result: Result<Option<PathBuf>, String>) -> String {
     match result {
         Ok(None) => t("look.mods.cancelled").to_owned(),
         Ok(Some(path)) => match backend::install(&path) {
-            Ok(name) => f("look.mods.added", &[&name]),
+            Ok(done) if done.plugin => f("look.mods.added_plugin", &[&done.name]),
+            Ok(done) => f("look.mods.added", &[&done.name]),
             Err(e) => f("look.mods.add.failed", &[&e]),
         },
         Err(e) => f("look.mods.add.failed", &[&e]),
