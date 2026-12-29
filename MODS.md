@@ -200,6 +200,13 @@ Building the Classic engine is unchanged from the main README: `cargo build --re
 
 ---
 
-## 7. For AI agents
+## 7. Performance notes
+
+- **The mod manager itself is idle during gameplay.** It adds no render hook and no per-frame work while the F1 menu is closed. The `mods\` and `plugins\` folders are only scanned when the menu view is built (while F1 is open) and when you press a menu action.
+- **Loaded mods cost what they cost.** Plain mods run their own hooks; VISE plugins run every tick (for example VIronMan draws and animates the suit every frame and logs `perf hitch` lines during suit transitions). If FPS drops, use the **Mods** tab to hot-unload plain mods or disable plugins for the next start to isolate the cause.
+- **First start after replacing `xiaohu_native.dll` is slower.** The launcher rebuilds its prepared shaders/pipelines because the DLL changed; later starts reuse the cache.
+- **Not a controlled benchmark.** Frame rate varies with area, weather, traffic, frame generation settings and which mods are loaded. We have not published an A/B FPS comparison against the unmodified `xiaohu_native.dll`; treat FPS reports as "with these mods on this PC", not a property of the Mods tab.
+
+## 8. For AI agents
 
 See [`AGENTS.md`](AGENTS.md) for a short, copy-pasteable task sheet (clone → build → install DLL → add mods → verify via logs).
