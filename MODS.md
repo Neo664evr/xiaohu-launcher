@@ -118,7 +118,7 @@ Everything in `VIronMan.ini` (keys, flight speeds, invincibility, HUD) can be ed
 
 ### Fast path — prebuilt DLL (no build)
 
-1. Download **`xiaohu_native.dll`** from the [`native-mods-v1` release](https://github.com/Neo664evr/xiaohu-launcher/releases/tag/native-mods-v1) (SHA-256 `4194a581d44d6164cf1f37e8cfd2a7643f9c25c21a946e1dfb2c790a10390d2b`, built from commit `314adef` on branch `native-mods-opt-in`, Xiaohu Native 4.1.0 base).
+1. Download **`xiaohu_native.dll`** from the [`native-mods-v1` release](https://github.com/Neo664evr/xiaohu-launcher/releases/tag/native-mods-v1) (SHA-256 `b3aa0a2992a75498816414dc5fd6097994a37300903c9688e2f82cfda510a2db`, built from commit `974eae2` on branch `native-mods-opt-in`, Xiaohu Native 4.1.0 base).
 2. Find your Native folder (the one with `nxiaohu.exe`; in a launcher install `<Xiaohu folder>\target\native\native\`).
 3. Back up the original `xiaohu_native.dll` (rename it to `xiaohu_native.dll.orig`), then copy the downloaded `xiaohu_native.dll` into that folder.
 4. Start Xiaohu Native (the launcher re-prepares pipelines/shaders once because the DLL changed), press **F1**, go to **Mods**, turn on **Load mods at startup**, and use **Add mod…**.

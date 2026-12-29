@@ -30,7 +30,7 @@ cargo build --locked --release --lib -p xiaohu-native-maker -j 8
 # output: native\target\release\xiaohu_native.dll
 ```
 
-Prebuilt fast path: download `xiaohu_native.dll` from https://github.com/Neo664evr/xiaohu-launcher/releases/tag/native-mods-v1 (SHA-256 `4194a581d44d6164cf1f37e8cfd2a7643f9c25c21a946e1dfb2c790a10390d2b`) and skip to step 3 (Install into the Native folder).
+Prebuilt fast path: download `xiaohu_native.dll` from https://github.com/Neo664evr/xiaohu-launcher/releases/tag/native-mods-v1 (SHA-256 `b3aa0a2992a75498816414dc5fd6097994a37300903c9688e2f82cfda510a2db`) and skip to step 3 (Install into the Native folder).
 
 Install into the Native folder — always back up first:
 
