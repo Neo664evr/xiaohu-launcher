@@ -167,7 +167,13 @@ pub fn find(id: &str) -> Option<Entry> {
 
 /// The name the loader logs: relative to the program's folder.
 fn relative_name(entry: &Entry) -> String {
-    if entry.proxy { PROXY.to_owned() } else { format!("mods/{}", entry.file_name) }
+    if entry.proxy {
+        PROXY.to_owned()
+    } else if entry.plugin {
+        format!("plugins/{}", entry.file_name)
+    } else {
+        format!("mods/{}", entry.file_name)
+    }
 }
 
 /// Loads the proxy and every enabled mod, when loading at startup is on.
@@ -177,7 +183,8 @@ pub fn load_at_start() -> Result<(), String> {
     }
     let root = exe_dir().ok_or_else(|| "mods: the program does not know where it is".to_owned())?;
     for entry in entries() {
-        if !entry.enabled {
+        // VISE plugins in `plugins\` are loaded by VISE itself; this loader leaves them alone.
+        if !entry.enabled || entry.plugin {
             continue;
         }
         load_entry(&entry, &root)?;
@@ -188,13 +195,13 @@ pub fn load_at_start() -> Result<(), String> {
 fn load_entry(entry: &Entry, root: &Path) -> Result<(), String> {
     if entry.plugin {
         return Err(format!(
-            "{} is a VISE plugin: it loads at startup from the plugins folder, not with Hot load — restart the game",
+            "{} is a VISE plugin: it loads at startup from the plugins folder, not with Hot load - restart the game",
             relative_name(entry)
         ));
     }
     if is_vise_plugin(&entry.path) {
         return Err(format!(
-            "{} is a VISE plugin: it loads at startup from the plugins folder, not with Hot load — add it again to move it there, then restart the game",
+            "{} is a VISE plugin: it loads at startup from the plugins folder, not with Hot load - add it again to move it there, then restart the game",
             relative_name(entry)
         ));
     }
