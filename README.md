@@ -2,6 +2,10 @@
 
 **Play your own copy of the game on your Windows PC, with ray tracing, DLSS or FSR, and frame generation.**
 
+> ### 🧩 Fork feature: in-game Mods tab for Xiaohu Native (hot load / hot unload)
+> Add, enable/disable, **hot load/unload** and remove mods from **F1 → Mods**. VISE plugins (e.g. Iron Man) are detected and installed into `plugins\` for you.
+> **Full setup guide (players + AI agents): [MODS.md](MODS.md)** · Agent task sheet: [AGENTS.md](AGENTS.md)
+
 **[Download the newest version](https://github.com/larpxiaohu/xiaohu-launcher/releases/latest)**, unpack the zip, start `Xiaohu-Launcher.cmd`, choose your game folder, press PLAY.
 
 - **For normal PCs.** DLSS, FSR, XeSS and frame generation, on NVIDIA and AMD cards. Cards with 8 GB and PCs with 16 GB of RAM have profiles of their own.
@@ -47,6 +51,7 @@ Download the Xiaohu ZIP from GitHub Releases and extract the whole ZIP into its 
   headroom, Hardware-Accelerated GPU Scheduling (HAGS), CPU AVX2 / x86-64-v3
   support (`scripts\cpu-check.ps1`), game folder (`game_dir.txt`), DLSS/FSR
   SDKs, and the built Xiaohu engine (`victory.exe`).
+- **Mods (Xiaohu Native):** See [MODS.md](MODS.md) for the F1 **Mods** tab (hot load / hot unload, add/remove, VISE plugin auto-detection) and the opt-in loader. The launcher's own Mods tab below is for Classic.
 - **Mods:** Open the **Mods** tab to install `.dll`, `.asi`, or `.zip` mods,
   switch individual mods or all mods off (`XIAOHU_NO_MODS=1`), move unused mods
   out of the way, and see plain-English load errors from the last run.
