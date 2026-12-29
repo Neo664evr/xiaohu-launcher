@@ -291,6 +291,9 @@ pub fn remove(id: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&removed).map_err(|e| format!("{}: {e}", removed.display()))?;
     let dest = unique_path(&removed, &entry.file_name);
     std::fs::rename(&entry.path, &dest).map_err(|e| format!("mods: {}: {e}", entry.path.display()))?;
+    if entry.plugin {
+        move_companions(&removed, &entry.path, &dest);
+    }
     tracing::info!("mods: removed {} -> {}", relative_name(&entry), dest.display());
     Ok(dest)
 }
@@ -366,6 +369,35 @@ fn copy_companions(source: &Path, target: &Path) {
         match std::fs::copy(&path, &dest) {
             Ok(_) => tracing::info!("mods: added {} from {}", dest.display(), path.display()),
             Err(e) => tracing::warn!("mods: could not copy {}: {e}", path.display()),
+        }
+    }
+}
+
+/// Moves the files beside `source` that share its stem (for example `VIronMan.ini`) into `removed`,
+/// renamed to the stem `target` got. Used when a VISE plugin is removed.
+fn move_companions(removed: &Path, source: &Path, target: &Path) {
+    let (Some(src_dir), Some(stem), Some(tgt_stem)) = (
+        source.parent(),
+        source.file_stem().and_then(|s| s.to_str()),
+        target.file_stem().and_then(|s| s.to_str()),
+    ) else {
+        return;
+    };
+    let source_name = source.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let Ok(files) = std::fs::read_dir(src_dir) else { return };
+    for file in files.flatten() {
+        let path = file.path();
+        if !path.is_file() || path.file_name().and_then(|n| n.to_str()) == Some(source_name) {
+            continue;
+        }
+        if path.file_stem().and_then(|s| s.to_str()) != Some(stem) {
+            continue;
+        }
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else { continue };
+        let dest = unique_path(removed, &format!("{tgt_stem}.{ext}"));
+        match std::fs::rename(&path, &dest) {
+            Ok(()) => tracing::info!("mods: removed {} -> {}", path.display(), dest.display()),
+            Err(e) => tracing::warn!("mods: could not move {}: {e}", path.display()),
         }
     }
 }
