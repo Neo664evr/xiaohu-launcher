@@ -180,7 +180,7 @@ Building the Classic engine is unchanged from the main README: `cargo build --re
 ... mods: loaded xinput1_4.dll
 ... mods: loaded mods/rvcamp.dll
 ... mods: added mods/foo.dll from C:\path\to\foo.dll (mod)
-... mods: added VIronMan.asi from C:\GTA6\Mods\vironman\extract\plugins\VIronMan.asi (VISE plugin)
+... mods: added VIronMan.asi from C:\Mods\VIronMan\VIronMan.asi (VISE plugin)
 ... mods: unloaded rvcamp.dll
 ... mods: removed plugins/ViseTest.asi -> ...\plugins\removed-20261229\ViseTest.asi
 ```

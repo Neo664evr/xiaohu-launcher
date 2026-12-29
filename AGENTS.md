@@ -13,7 +13,7 @@ If a user asks you to "set up the mod manager / add mods / make Iron Man work", 
 
 **Native folder** = folder containing `nxiaohu.exe` and `xiaohu_native.dll`.
 - Launcher install: `<Xiaohu folder>\target\native\native\`
-- Custom install (e.g. OMNI run dir): the folder with `nxiaohu.exe`
+- Custom/portable install: the folder with `nxiaohu.exe`
 - `mods\` and `plugins\` are created beside `nxiaohu.exe`.
 
 ## 2. Build (Windows)
@@ -99,3 +99,8 @@ Classify the file: does it export `vise_plugin_init`? (VISE plugin). If yes → 
 - Back up `xiaohu_native.dll` (and any mod files you move) before changes. Never delete user saves, mods, or game files.
 - Do not redistribute game files, saves, or proprietary DLLs.
 - Do not push to upstream or open PRs/DMs on the user's behalf unless explicitly asked.
+- **Privacy checklist before any public push, PR, release, or asset upload:**
+  - Commit identity: author and committer must be the public handle (`Neo664evr <marqohh@users.noreply.github.com>`), never a local name, machine hostname, or personal email. Check `git log --format='%an <%ae> | %cn <%ce>'`.
+  - Tracked files and docs: no local usernames, home paths, hostnames, custom folder names (e.g. `C:\Users\<name>`, `C:\xh\...`), tokens, or personal notes. Genericize example paths.
+  - Binaries: run `strings` and grep for `C:\Users\`, usernames, `/Users/`, hostnames; build with `RUSTFLAGS="--remap-path-prefix=C:\Users\<user>=cargo --remap-path-prefix=<workspace>=source"` (or equivalent) so panic/assert paths are neutral.
+  - Release notes, PR body and assets: same checks; no personal details beyond what the user chose to share publicly.
