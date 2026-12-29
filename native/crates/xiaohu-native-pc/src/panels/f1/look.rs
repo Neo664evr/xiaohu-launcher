@@ -175,6 +175,16 @@ pub(super) enum Item {
     /// A pad button's binding (`bindings::BUTTONS`' index): what it does, one of
     /// `bindings::ACTIONS`, kept in `settings.ini`'s `[controller]`.
     PadBind(usize),
+    /// A mod row: an index into `super::mods::entries()` (the xinput1_4.dll proxy first, then `mods\` by name).
+    Mod(usize),
+    /// Whether mods load at startup (the switch in `mods\`, or XIAOHU_NATIVE_MODS).
+    ModStartup,
+    /// Add a mod file: the dialog copies a .dll or .asi into `mods\`.
+    ModAdd,
+    /// Open the mods folder in File Explorer.
+    ModOpen,
+    /// Read the mods folder again.
+    ModRefresh,
 }
 
 struct Section {
@@ -862,6 +872,20 @@ fn tabs(s: &State) -> Vec<Tab> {
             None => tabs.push(Tab { name: title, sections: vec![Section { title, items }] }),
         }
     }
+    // The Mods tab: every installed mod (the proxy first), then the manager's rows.
+    let mut mod_sections = Vec::new();
+    let installed = super::mods::entries();
+    if !installed.is_empty() {
+        mod_sections.push(Section {
+            title: "look.section.mods",
+            items: (0..installed.len()).map(Item::Mod).collect(),
+        });
+    }
+    mod_sections.push(Section {
+        title: "look.section.mods.manage",
+        items: vec![Item::ModAdd, Item::ModOpen, Item::ModStartup, Item::ModRefresh],
+    });
+    tabs.push(Tab { name: "look.tab.mods", sections: mod_sections });
     for t in &mut tabs {
         t.sections.retain(|s| !s.items.is_empty());
     }
@@ -883,7 +907,7 @@ fn tabs(s: &State) -> Vec<Tab> {
                 pages.push(Tab { name, sections: page.sections });
             }
         }
-        let order = [QUICK, "look.tab.picture", "DLSS 5", "look.tab.controls", "look.tab.display", "look.tab.advanced"];
+        let order = [QUICK, "look.tab.picture", "DLSS 5", "look.tab.controls", "look.tab.display", "look.tab.advanced", "look.tab.mods"];
         pages.sort_by_key(|p| order.iter().position(|&k| k == p.name).unwrap_or(order.len()));
         tabs = pages;
     }
@@ -1060,6 +1084,8 @@ fn label_of(s: &State, item: Item) -> String {
         Item::PadFind => t("look.padbind.find.label").to_owned(),
         Item::PadMap => t("look.padmap.label").to_owned(),
         Item::PadBind(i) => pad_button_name(i),
+        Item::Mod(i) => super::mods::label(i),
+        Item::ModStartup => t("look.mods.startup.label").to_owned(),
         item => action_key(item).map(|key| t(&format!("{key}.label")).to_owned()).unwrap_or_default(),
     }
 }
@@ -1230,6 +1256,9 @@ fn tools_action(item: Item) -> Option<&'static str> {
         Item::Close => "look.close",
         Item::SaveQuit => "look.save_quit",
         Item::SaveNow => "look.save_now",
+        Item::ModAdd => "look.mods.add",
+        Item::ModOpen => "look.mods.open",
+        Item::ModRefresh => "look.mods.refresh",
         _ => return None,
     })
 }
@@ -1516,6 +1545,9 @@ fn run_action(s: &mut State, item: Item, armed: bool) {
         Item::Close => menu::close(s),
         Item::SaveQuit => super::tools::save_and_quit(s),
         Item::SaveNow => super::tools::save_now(s),
+        Item::ModAdd => super::mods::start_add(s),
+        Item::ModOpen => super::mods::open_folder(s),
+        Item::ModRefresh => super::mods::refresh(s),
         _ => {}
     }
     if super::tools::list_open() {
@@ -1679,6 +1711,7 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
         Item::Mnk if mnk_fixed().is_none() => Some((2, usize::from(mouse::live_enabled()))),
         Item::Profile => Some((mouse::Profile::ALL.len(), profile_index())),
         Item::PadBind(i) => Some((bindings::ACTIONS.len(), pad_action_index(i))),
+        Item::ModStartup => super::mods::startup_values(),
         _ => None,
     }
 }
@@ -1712,6 +1745,7 @@ fn set_to(s: &mut State, item: Item, to: usize) {
         Item::Mnk => set_mnk(s, to != 0),
         Item::Profile => set_profile(s, to),
         Item::PadBind(i) => set_pad_binding(s, i, to),
+        Item::ModStartup => super::mods::set_startup(s, to == 1),
         Item::PadFind
         | Item::PadMap
         | Item::Restart(_)
@@ -1732,7 +1766,11 @@ fn set_to(s: &mut State, item: Item, to: usize) {
         | Item::SaveQuit
         | Item::SaveNow
         | Item::Bind(_)
-        | Item::ResetControls => {}
+        | Item::ResetControls
+        | Item::Mod(_)
+        | Item::ModAdd
+        | Item::ModOpen
+        | Item::ModRefresh => {}
     }
 }
 
@@ -2246,7 +2284,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
         match list.get(at) {
             // The menu's actions are on the bar, not in a tab's rows; one put there would act
             // as on the bar.
-            Some(&item @ (Item::Export | Item::Import | Item::Restart(_) | Item::ResetAll | Item::ExportSave | Item::ImportSave | Item::ExportControls | Item::ImportControls | Item::KeybindPresets | Item::AutoDetect | Item::ZipLogs | Item::Benchmark | Item::AddPlayer | Item::SwitchPlayer | Item::Close | Item::SaveQuit | Item::SaveNow)) => {
+            Some(&item @ (Item::Export | Item::Import | Item::Restart(_) | Item::ResetAll | Item::ExportSave | Item::ImportSave | Item::ExportControls | Item::ImportControls | Item::KeybindPresets | Item::AutoDetect | Item::ZipLogs | Item::Benchmark | Item::AddPlayer | Item::SwitchPlayer | Item::Close | Item::SaveQuit | Item::SaveNow | Item::ModAdd | Item::ModOpen | Item::ModRefresh)) => {
                 if act & CONFIRM != 0 {
                     run_action(s, item, armed);
                 }
@@ -2372,6 +2410,16 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     } else {
                         s.menu.note = Some(t("look.bind.needs_mnk").to_owned());
                     }
+                }
+            }
+            Some(&Item::Mod(i)) => {
+                if act & (CONFIRM | RIGHT) != 0 {
+                    super::mods::open_page(s, i);
+                }
+            }
+            Some(Item::ModStartup) => {
+                if act & (CONFIRM | LEFT | RIGHT | RESET) != 0 {
+                    super::mods::toggle_startup(s);
                 }
             }
             Some(&Item::Opt(o)) => match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
@@ -2548,7 +2596,7 @@ fn view(s: &State) -> View {
             n += 1;
             line_items.push((lines.len(), *item));
             let line = match *item {
-                item @ (Item::Export | Item::Import | Item::Restart(_) | Item::ResetAll | Item::ExportSave | Item::ImportSave | Item::ExportControls | Item::ImportControls | Item::KeybindPresets | Item::AutoDetect | Item::ZipLogs | Item::Benchmark | Item::AddPlayer | Item::SwitchPlayer | Item::Close | Item::SaveQuit | Item::SaveNow) => {
+                item @ (Item::Export | Item::Import | Item::Restart(_) | Item::ResetAll | Item::ExportSave | Item::ImportSave | Item::ExportControls | Item::ImportControls | Item::KeybindPresets | Item::AutoDetect | Item::ZipLogs | Item::Benchmark | Item::AddPlayer | Item::SwitchPlayer | Item::Close | Item::SaveQuit | Item::SaveNow | Item::ModAdd | Item::ModOpen | Item::ModRefresh) => {
                     let key = action_key(item).unwrap_or_default();
                     Line::Row {
                         label: t(&format!("{key}.label")).to_owned(),
@@ -2648,6 +2696,32 @@ fn view(s: &State) -> View {
                     dim: false,
                     pending: false,
                 },
+                Item::Mod(i) => {
+                    let entry = super::mods::entries().into_iter().nth(i);
+                    let (label, value, dim) = match &entry {
+                        Some(entry) => (super::mods::display_name(entry), super::mods::status(entry), false),
+                        None => (t("look.mods.missing").to_owned(), String::new(), true),
+                    };
+                    Line::Row {
+                        label,
+                        value: value.clone(),
+                        values: vec![value],
+                        control: Control::Choice,
+                        dim,
+                        pending: false,
+                    }
+                }
+                Item::ModStartup => {
+                    let on = super::mods::startup_on();
+                    Line::Row {
+                        label: t("look.mods.startup.label").to_owned(),
+                        value: t(if on { "menu.choice.on" } else { "menu.choice.off" }).to_owned(),
+                        values: vec![t("menu.choice.off").to_owned(), t("menu.choice.on").to_owned()],
+                        control: Control::Switch(on),
+                        dim: super::mods::startup_fixed().is_some(),
+                        pending: false,
+                    }
+                }
                 Item::Text => Line::Row {
                     label: t("look.text.label").to_owned(),
                     value: t(text_size(s).1).to_owned(),
@@ -2768,7 +2842,7 @@ fn view(s: &State) -> View {
             Vec::new(),
             Vec::new(),
         ),
-        Some(&item @ (Item::ResetAll | Item::ExportSave | Item::ImportSave | Item::ExportControls | Item::ImportControls | Item::KeybindPresets | Item::AutoDetect | Item::ZipLogs | Item::Benchmark | Item::AddPlayer | Item::SwitchPlayer | Item::Close | Item::SaveQuit | Item::SaveNow)) => {
+        Some(&item @ (Item::ResetAll | Item::ExportSave | Item::ImportSave | Item::ExportControls | Item::ImportControls | Item::KeybindPresets | Item::AutoDetect | Item::ZipLogs | Item::Benchmark | Item::AddPlayer | Item::SwitchPlayer | Item::Close | Item::SaveQuit | Item::SaveNow | Item::ModAdd | Item::ModOpen | Item::ModRefresh)) => {
             let key = tools_action(item).unwrap_or_default();
             (t(&format!("{key}.label")).to_owned(), t(&format!("{key}.about")).to_owned(), Vec::new(), Vec::new())
         }
@@ -2839,6 +2913,34 @@ fn view(s: &State) -> View {
                 pad_button_name(i),
                 t("look.padbind.about").to_owned(),
                 bindings::ACTIONS.iter().map(|&a| (pad_action_name(a), a == now)).collect(),
+                notes,
+            )
+        }
+        Some(&Item::Mod(i)) => {
+            let entry = super::mods::entries().into_iter().nth(i);
+            match entry {
+                Some(entry) => {
+                    let name = super::mods::display_name(&entry);
+                    let about = if entry.proxy {
+                        t("look.mods.proxy.about").to_owned()
+                    } else {
+                        crate::panels::f1::base::core::i18n::format("look.mods.file_about", &[&entry.id, &super::mods::status(&entry)])
+                    };
+                    (name, about, Vec::new(), Vec::new())
+                }
+                None => (t("look.mods.missing").to_owned(), t("look.mods.missing_about").to_owned(), Vec::new(), Vec::new()),
+            }
+        }
+        Some(Item::ModStartup) => {
+            let on = super::mods::startup_on();
+            let mut notes = Vec::new();
+            if let Some(var) = super::mods::startup_fixed() {
+                notes.push(crate::panels::f1::base::core::i18n::format("look.start.fixed_by", &[&var]));
+            }
+            (
+                t("look.mods.startup.label").to_owned(),
+                t("look.mods.startup.about").to_owned(),
+                vec![(t("menu.choice.off").to_owned(), !on), (t("menu.choice.on").to_owned(), on)],
                 notes,
             )
         }
@@ -3112,6 +3214,7 @@ fn view(s: &State) -> View {
             Item::Console | Item::PadMap | Item::PadFind | Item::PadBind(_) => MenuIcon::Gamepad,
             Item::Mnk | Item::Profile | Item::Bind(_) | Item::KeyboardDriving => MenuIcon::Keyboard,
             Item::See | Item::Text => MenuIcon::Layers,
+            Item::Mod(_) | Item::ModStartup | Item::ModAdd | Item::ModOpen | Item::ModRefresh => MenuIcon::Cube,
             item => action_key(item).map_or(MenuIcon::StarGear, icons::of),
         };
     }

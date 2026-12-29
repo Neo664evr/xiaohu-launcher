@@ -82,6 +82,7 @@ pub(in crate::panels::f1) fn not_ready(s: &State, item: Item) -> Option<&'static
         Item::See | Item::Text | Item::Console | Item::KeyboardDriving | Item::Profile | Item::ResetControls | Item::ResetAll => true,
         Item::AutoDetect => true,
         Item::Close | Item::SaveQuit | Item::SaveNow => true,
+        Item::Mod(_) | Item::ModStartup | Item::ModAdd | Item::ModOpen | Item::ModRefresh => true,
     };
     (!ready).then_some(LATER)
 }

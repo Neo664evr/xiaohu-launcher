@@ -27,6 +27,8 @@ pub(super) enum List {
     Auto(AutoDone),
     /// KEYBIND PRESETS (`super::keybinds`).
     Keybinds(super::keybinds::Page),
+    /// A mod's actions (`super::mods`).
+    Mods(super::mods::Page),
 }
 
 /// What "AUTO-DETECT: RUN AGAIN" did: UNDO, one line per change (old -> new, and whether the
@@ -60,6 +62,7 @@ impl List {
             List::Import { names, at, armed } if row <= names.len().max(1) && !(names.is_empty() && row == 0) => (at, Some(armed)),
             List::Auto(done) if row < done.len() => (&mut done.at, None),
             List::Keybinds(page) => return page.point(row),
+            List::Mods(page) => return super::mods::point(page, row),
             _ => return None,
         };
         let other = std::mem::replace(at, row) != row;
@@ -145,6 +148,7 @@ pub(super) fn list_view(s: &State) -> Option<ListView> {
             })
         }
         List::Keybinds(page) => Some(super::keybinds::view(page)),
+        List::Mods(page) => Some(super::mods::view(page)),
     }
 }
 
@@ -169,12 +173,18 @@ pub(super) fn list_act(s: &mut State, act: u32) {
         }
         return;
     }
+    if let List::Mods(page) = open {
+        if !super::mods::act(s, page, act) {
+            *guard = None;
+        }
+        return;
+    }
     if act & BACK != 0 {
         *guard = None;
         return;
     }
     match open {
-        List::Keybinds(_) => {}
+        List::Keybinds(_) | List::Mods(_) => {}
         List::Import { names, at, armed } => {
             let n = names.len() + 1;
             if names.is_empty() {
@@ -327,6 +337,11 @@ pub(super) fn open_import_of(names: &[&str]) {
 /// KEYBIND PRESETS: the list of the presets in `<Xiaohu Native folder>\keybinds`.
 pub(super) fn open_keybinds() {
     *list() = Some(List::Keybinds(super::keybinds::Page::open()));
+}
+
+/// A MOD'S ACTIONS: the list shown in place of the tab's rows (`super::mods`).
+pub(super) fn open_mods(page: super::mods::Page) {
+    *list() = Some(List::Mods(page));
 }
 
 /// Stages the save `name` to be put in place at the next start, and starts the game again.
@@ -742,6 +757,7 @@ pub(super) fn list_clicks() {
         }
         List::Keybinds(Page::All { at, .. }) => (*at, false),
         List::Auto(done) => (done.at, false),
+        List::Mods(_) => (0, false),
     };
     let import = |names| List::Import {
         names,
